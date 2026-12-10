@@ -4,7 +4,7 @@
  * do build, para a portaria abrir rápido nas próximas vezes e aguentar uma
  * oscilação de rede. As páginas e a API sempre vêm da rede.
  */
-const CACHE = "recface-v1";
+const CACHE = "recface-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 

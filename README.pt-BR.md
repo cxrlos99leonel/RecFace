@@ -66,7 +66,7 @@ e passou por duas versões:
 | **v2** (TAI 3) | Empresa RecFace: acesso a eventos | Site institucional, portaria com cadastro e reconhecimento, login de administrador, comparação facial no servidor, consentimento LGPD, nova identidade visual |
 | **v2.1** | Desempenho e qualidade | Reconhecimento em Web Worker, modo quiosque (PWA), cache dos modelos, testes automáticos de interface e acessibilidade |
 
-> **Privacidade por padrão:** a foto é analisada no próprio navegador e descartada. Só um vetor de 128 números,
+> **Privacidade por padrão:** a foto é analisada no próprio navegador e descartada. Só um vetor de 1024 números,
 > que não permite reconstruir a imagem do rosto, é enviado ao servidor.
 
 ---
@@ -122,13 +122,13 @@ e passou por duas versões:
 
 | Desafio | Solução |
 |---|---|
-| **Privacidade dos dados biométricos** | Detecção e extração do vetor facial (128 dimensões) acontecem no navegador; nenhuma foto sai do aparelho nem é armazenada. |
+| **Privacidade dos dados biométricos** | Detecção, checagem de vivacidade e extração do vetor facial (1024 dimensões) acontecem no navegador; nenhuma foto sai do aparelho nem é armazenada. |
 | **Não expor a base de rostos** | Na v1 a página baixava os vetores de todos os cadastrados. Na v2 a comparação foi movida para o servidor (`POST /api/access/recognize`) e os vetores nunca saem dele. |
 | **Interface travando durante a análise** | O reconhecimento roda em um **Web Worker** com `OffscreenCanvas`, fora da thread da interface. Cada quadro é reduzido para 640 px antes da análise. Há um *fallback* na página para navegadores sem suporte. |
 | **Primeira análise lenta** | O aquecimento da GPU (~12 s) é feito durante o carregamento da página, antes do primeiro rosto aparecer. |
 | **Modelos pesados (~12 MB)** | *Service worker* guarda os modelos e o build em cache; da segunda visita em diante a portaria abre sem baixar tudo de novo. |
 | **Terminal de entrada** | Modo quiosque/PWA: app instalável, tela cheia e *Wake Lock* para a tela não apagar. |
-| **Precisão x falsos positivos** | Mesma pessoa se a distância euclidiana entre vetores for ≤ 0,5; cadastro bloqueado se houver alguém a ≤ 0,42. O vetor cadastrado é a média de 5 capturas. |
+| **Precisão x falsos positivos** | Mesma pessoa se a semelhança entre vetores (fórmula da Human, de 0 a 1) for ≥ 0,5; cadastro bloqueado se houver alguém com ≥ 0,6. O vetor cadastrado é a média de 5 capturas. |
 | **Segurança do painel** | Sessão em cookie `httpOnly` assinado com HMAC-SHA256, válida por 8 horas; senha comparada em tempo constante; login desativado em produção sem credenciais configuradas. |
 | **Proteção contra abuso** | Limite de tentativas por IP (guardado com hash no Redis) no login, no cadastro e no reconhecimento; cabeçalhos de segurança (sem embutir o site, câmera liberada só no próprio site, HSTS); exportação CSV neutraliza fórmulas de planilha; mensagem de documento duplicado não revela quem está cadastrado. |
 | **Qualidade e acessibilidade** | Testes *end-to-end* com Playwright em desktop e celular, incluindo verificação WCAG 2.1 AA com axe, respeito a `prefers-reduced-motion` e um teste de reconhecimento com câmera simulada. |
@@ -140,8 +140,8 @@ e passou por duas versões:
 ```mermaid
 flowchart LR
     subgraph Navegador["Navegador (portaria)"]
-        CAM[Câmera] --> W["Web Worker<br/>face-api / TensorFlow.js"]
-        W -->|"vetor de 128 números<br/>(a foto é descartada)"| UI[Interface React]
+        CAM[Câmera] --> W["Web Worker<br/>Human / TensorFlow.js"]
+        W -->|"vetor de 1024 números + vivacidade<br/>(a foto é descartada)"| UI[Interface React]
     end
 
     UI -->|"POST /api/access/recognize<br/>POST /api/enrollment"| API
@@ -156,7 +156,7 @@ flowchart LR
 ```
 
 **Modelos de reconhecimento** (carregados de `public/models/`):
-SSD MobileNet v1 (detecção) → Face Landmark 68 (pontos do rosto) → Face Recognition Net (vetor de 128 dimensões).
+BlazeFace (detecção) → FaceMesh (pontos do rosto) → Antispoof + Liveness (é um rosto real, ao vivo?) → FaceRes (vetor de 1024 dimensões).
 
 <details>
 <summary><b>Rotas da API</b></summary>
@@ -182,7 +182,7 @@ SSD MobileNet v1 (detecção) → Face Landmark 68 (pontos do rosto) → Face Re
 | Camada | Tecnologias |
 |---|---|
 | **Front-end** | React 19, TypeScript, TanStack Start / Router, Tailwind CSS 4, shadcn/ui (Radix), Recharts |
-| **Visão computacional** | @vladmandic/face-api sobre TensorFlow.js, em Web Worker |
+| **Visão computacional** | @vladmandic/human sobre TensorFlow.js, em Web Worker, com modelos de antispoof e liveness |
 | **Back-end** | Nitro (Node.js), rotas de API por arquivo |
 | **Banco de dados** | Upstash Redis via @vercel/kv |
 | **PWA / Quiosque** | Web App Manifest, Service Worker, Fullscreen API, Wake Lock API |
@@ -248,7 +248,8 @@ Detalhes completos de arquitetura, regras de negócio e histórico em
 
 ## Limitações e próximos passos
 
-- [ ] **Prova de vivacidade** (*liveness*): hoje uma foto do rosto diante da câmera pode ser aceita
+- [x] **Prova de vivacidade passiva** (antispoof + liveness da Human): barra foto impressa nos testes simulados
+- [ ] **Vivacidade mais forte**: uma foto exibida em tela de celular ainda passou nos testes simulados; um serviço certificado ou um desafio ativo fecharia essa brecha
 - [ ] **Múltiplos eventos** por organizador (a versão atual trata um único local/evento)
 - [ ] **Migração para Vite 8** e versões mais novas do TanStack Start
 - [ ] Portaria aberta por design: em uso real, o terminal deve ficar sob supervisão da equipe

@@ -65,7 +65,7 @@ The project started as an Integrated Academic Project (TAI) in the **Computer Sc
 | **v2** (TAI 3) | RecFace company: event access | Marketing site, entrance terminal with enrollment and recognition, admin login, server-side face matching, LGPD consent, new visual identity |
 | **v2.1** | Performance and quality | Recognition in a Web Worker, kiosk mode (PWA), model caching, automated UI and accessibility tests |
 
-> **Privacy by default:** the photo is analyzed in the browser and discarded. Only a 128-number vector, which
+> **Privacy by default:** the photo is analyzed in the browser and discarded. Only a 1024-number vector, which
 > cannot be used to rebuild the face image, is sent to the server.
 
 > **Note:** the product UI is in Brazilian Portuguese, since it was built for the Brazilian market.
@@ -123,13 +123,13 @@ The project started as an Integrated Academic Project (TAI) in the **Computer Sc
 
 | Challenge | Solution |
 |---|---|
-| **Biometric data privacy** | Face detection and vector extraction (128 dimensions) happen in the browser; no photo ever leaves the device or gets stored. |
+| **Biometric data privacy** | Face detection, liveness checks and vector extraction (1024 dimensions) happen in the browser; no photo ever leaves the device or gets stored. |
 | **Not exposing the face database** | In v1 the page downloaded every enrolled vector. In v2 matching moved to the server (`POST /api/access/recognize`), so vectors never leave it. |
 | **UI freezing during analysis** | Recognition runs in a **Web Worker** with `OffscreenCanvas`, off the UI thread. Each frame is downscaled to 640 px first. There is an in-page fallback for browsers without support. |
 | **Slow first inference** | GPU warm-up (~12 s) happens while the page loads, before the first face shows up. |
 | **Heavy models (~12 MB)** | A service worker caches the models and the build; from the second visit on, the terminal opens without downloading everything again. |
 | **Entrance hardware** | Kiosk mode/PWA: installable app, full screen and *Wake Lock* so the screen never sleeps. |
-| **Accuracy vs. false positives** | Same person if the Euclidean distance between vectors is ≤ 0.5; enrollment is blocked if someone is within ≤ 0.42. The stored vector is the average of 5 captures. |
+| **Accuracy vs. false positives** | Same person if the similarity between vectors (Human's formula, 0 to 1) is ≥ 0.5; enrollment is blocked if someone scores ≥ 0.6. The stored vector is the average of 5 captures. |
 | **Dashboard security** | Session in an `httpOnly` cookie signed with HMAC-SHA256, valid for 8 hours; constant-time password comparison; login is disabled in production when no credentials are configured. |
 | **Abuse protection** | Per-IP rate limiting (stored hashed in Redis) on login, enrollment and recognition; security headers (no framing, camera allowed only on the site itself, HSTS); CSV exports neutralize spreadsheet formulas; duplicate-document errors don't reveal who is enrolled. |
 | **Quality and accessibility** | End-to-end tests with Playwright on desktop and mobile, including WCAG 2.1 AA checks with axe, `prefers-reduced-motion` support and a recognition test with a simulated camera. |
@@ -141,8 +141,8 @@ The project started as an Integrated Academic Project (TAI) in the **Computer Sc
 ```mermaid
 flowchart LR
     subgraph Browser["Browser (entrance terminal)"]
-        CAM[Camera] --> W["Web Worker<br/>face-api / TensorFlow.js"]
-        W -->|"128-number vector<br/>(photo is discarded)"| UI[React UI]
+        CAM[Camera] --> W["Web Worker<br/>Human / TensorFlow.js"]
+        W -->|"1024-number vector + liveness<br/>(photo is discarded)"| UI[React UI]
     end
 
     UI -->|"POST /api/access/recognize<br/>POST /api/enrollment"| API
@@ -157,7 +157,7 @@ flowchart LR
 ```
 
 **Recognition models** (loaded from `public/models/`):
-SSD MobileNet v1 (detection) → Face Landmark 68 (facial landmarks) → Face Recognition Net (128-dimension vector).
+BlazeFace (detection) → FaceMesh (landmarks) → Antispoof + Liveness (is it a real, live face?) → FaceRes (1024-dimension vector).
 
 <details>
 <summary><b>API routes</b></summary>
@@ -183,7 +183,7 @@ SSD MobileNet v1 (detection) → Face Landmark 68 (facial landmarks) → Face Re
 | Layer | Technologies |
 |---|---|
 | **Front end** | React 19, TypeScript, TanStack Start / Router, Tailwind CSS 4, shadcn/ui (Radix), Recharts |
-| **Computer vision** | @vladmandic/face-api on top of TensorFlow.js, in a Web Worker |
+| **Computer vision** | @vladmandic/human on top of TensorFlow.js, in a Web Worker, with antispoof and liveness models |
 | **Back end** | Nitro (Node.js), file-based API routes |
 | **Database** | Upstash Redis via @vercel/kv |
 | **PWA / Kiosk** | Web App Manifest, Service Worker, Fullscreen API, Wake Lock API |
@@ -249,7 +249,8 @@ Full architecture, business rules and history (in Portuguese) in
 
 ## Limitations and next steps
 
-- [ ] **Liveness detection**: today, a photo of a face held up to the camera may be accepted
+- [x] **Passive liveness detection** (Human antispoof + liveness): blocks a printed photo in simulated tests
+- [ ] **Stronger liveness**: a photo shown on a phone screen still passed in simulated tests; a certified service or an active challenge would close this gap
 - [ ] **Multiple events** per organizer (the current version handles a single venue/event)
 - [ ] **Upgrade to Vite 8** and newer TanStack Start releases
 - [ ] The entrance terminal is open by design: in real use, it must be supervised by staff

@@ -135,7 +135,7 @@ function Hero() {
 
 function Stats() {
   const items = [
-    ["128", "números formam a assinatura facial de cada participante"],
+    ["1024", "números formam a assinatura facial de cada participante"],
     ["0", "fotos guardadas: só o vetor numérico fica salvo"],
     ["1", "câmera basta: notebook ou celular, direto no navegador"],
   ];
@@ -468,7 +468,7 @@ function Plans() {
 function Privacy() {
   const items: [string, string, ReactNode][] = [
     ["Consentimento obrigatório", "Nenhum cadastro acontece sem o aceite do termo de uso da imagem.", <path d="M20 6 9 17l-5-5" />],
-    ["Sem fotos guardadas", "A imagem é analisada no navegador e descartada. Só fica um vetor de 128 números.", <><path d="M2 2l20 20" /><path d="M7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16" /><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5" /><path d="M14.12 15.12A3 3 0 1 1 9.88 10.88" /></>],
+    ["Sem fotos guardadas", "A imagem é analisada no navegador e descartada. Só fica um vetor de 1024 números.", <><path d="M2 2l20 20" /><path d="M7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16" /><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5" /><path d="M14.12 15.12A3 3 0 1 1 9.88 10.88" /></>],
     ["Acesso restrito", "Listas, relatórios e exclusões ficam atrás do login do administrador.", <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>],
   ];
   return (
@@ -506,7 +506,7 @@ function Privacy() {
 
 const FAQS = [
   ["Preciso comprar algum equipamento?", "Não. A plataforma funciona no navegador com a câmera de um notebook ou celular. Nos planos contratados, o terminal facial é emprestado durante o contrato."],
-  ["As fotos dos participantes ficam salvas?", "Não. A foto é analisada no próprio navegador e descartada; só um vetor de 128 números, que não permite reconstruir a imagem, é enviado e guardado."],
+  ["As fotos dos participantes ficam salvas?", "Não. A foto é analisada no próprio navegador e descartada; só um vetor de 1024 números, que não permite reconstruir a imagem, é enviado e guardado."],
   ["E se o rosto não for reconhecido?", "A tela avisa na hora e orienta a pessoa a procurar a equipe da entrada ou fazer o cadastro. O administrador pode liberar a entrada manualmente pelo painel."],
   ["Quem pode ver a lista de participantes?", "Apenas quem entra com o login de administrador. Cadastro e reconhecimento ficam abertos na portaria; o restante é protegido."],
   ["Quanto custa?", "A partir de R$ 390 por mês por ponto de acesso, ou R$ 1.200 por evento de até 300 pessoas. Veja os detalhes na seção de planos."],

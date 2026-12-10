@@ -1,13 +1,13 @@
 import { defineEventHandler, readBody, createError } from "h3";
 import {
-  MATCH_THRESHOLD,
+  MATCH_MIN_SIMILARITY,
   findBestMatch,
   formatTimeBR,
   isValidDescriptor,
   loadParticipants,
   logDenied,
   registerEntry,
-  similarityFromDistance,
+  similarityPercent,
 } from "../../../lib/participants";
 import { RATE_LIMITS, enforceRateLimit } from "../../../lib/rate-limit";
 
@@ -27,15 +27,15 @@ export default defineEventHandler(async (event) => {
   const participants = await loadParticipants();
   const match = findBestMatch(descriptor, participants);
 
-  if (!match || match.distance > MATCH_THRESHOLD) {
-    await logDenied(match ? similarityFromDistance(match.distance) : undefined);
+  if (!match || match.similarity < MATCH_MIN_SIMILARITY) {
+    await logDenied(match ? similarityPercent(match.similarity) : undefined);
     return {
       result: "negado" as const,
       message: "Rosto não reconhecido.",
     };
   }
 
-  const similarity = similarityFromDistance(match.distance);
+  const similarity = similarityPercent(match.similarity);
   const { participant } = match;
   const firstName = participant.name.split(/\s+/)[0];
   const entry = await registerEntry(participant, "autorizado", similarity);

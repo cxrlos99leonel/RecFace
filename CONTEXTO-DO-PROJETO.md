@@ -85,8 +85,8 @@ Tipografia: **Space Grotesk** (títulos, sem caixa alta, espaçamento -0,045em) 
 ## 5. Arquitetura
 
 ```
-Navegador (React + face-api)
-   │  câmera → detecta o rosto e gera o vetor de 128 números no próprio computador
+Navegador (React + Human)
+   │  câmera → detecta o rosto, checa se é real e gera o vetor de 1024 números no próprio computador
    │  (a foto nunca sai do navegador)
    ▼
 API (Nitro / Node.js, hospedada na Vercel)
@@ -107,7 +107,7 @@ agora eles nunca saem do servidor.
 | Fontes | Space Grotesk e Inter hospedadas no próprio site (Fontsource), com preload |
 | Animações | CSS puro (hover, revelação ao rolar, moldura de leitura), respeitando `prefers-reduced-motion` |
 | Build | Vite 7 |
-| Reconhecimento facial | @vladmandic/face-api (sobre TensorFlow.js), rodando num Web Worker |
+| Reconhecimento facial | @vladmandic/human 3.3 (sobre TensorFlow.js), rodando num Web Worker, com antispoof e liveness |
 | Quiosque / PWA | Manifesto instalável, tela cheia, Wake Lock (tela sempre ligada), service worker com cache dos modelos |
 | Testes | Playwright (desktop e celular) + axe (acessibilidade WCAG 2.1 AA) |
 | Servidor / API | Nitro (Node.js) |
@@ -118,15 +118,28 @@ agora eles nunca saem do servidor.
 
 ## 6. Reconhecimento facial
 
-Três modelos, carregados de `public/models/`: SSD MobileNet v1 (detectar), Face Landmark 68 (mapear)
-e Face Recognition Net (gerar os 128 números).
+Biblioteca **Human** (`@vladmandic/human`, sucessora do face-api do mesmo autor). Cinco modelos,
+carregados de `public/models/human/`: BlazeFace (detectar), FaceMesh (mapear), FaceRes (gerar o vetor de
+1024 números), **Antispoof** e **Liveness** (dizer se o rosto é real e está ao vivo).
+
+- **Vivacidade (v2.2):** cada leitura traz duas notas de 0 a 1, `real` (antispoof) e `live` (liveness).
+  O rosto só é aceito com as duas ≥ **0,6** (`LIVENESS_MIN` em `src/lib/face-recognition.ts`, mesmo valor
+  da demo FaceID da Human). Na portaria, duas leituras seguidas reprovadas mostram "Rosto não verificado"
+  e nem consultam o servidor; no cadastro, a foto é recusada. Não há desafio (piscar, virar a cabeça).
+- **Calibrar:** abra `/plataforma?debug=1` para ver as notas na tela. Teste com o rosto real e com uma
+  foto impressa ou tela na mesma câmera e ajuste `LIVENESS_MIN` para ficar entre os dois.
+- **Limite conhecido:** são modelos pequenos, feitos para checagem rápida. Em testes com câmera simulada,
+  uma foto impressa foi barrada (real 0,52), mas uma foto mostrada numa tela de celular passou (0,69).
+  Barra o ataque mais simples, não substitui um serviço certificado de liveness.
+- **Vetores antigos:** cadastros feitos com o face-api (128 números) são ignorados na comparação; essas
+  pessoas precisam se cadastrar de novo.
 
 - **Cadastro:** 5 fotos, cada uma conferida na hora (foto sem rosto é descartada). A média dos 5 vetores
   é enviada ao servidor. Fotos não são enviadas nem guardadas.
 - **Cadastro duplicado:** recusado se o documento já existir ou se o rosto for muito parecido
-  (distância ≤ 0,42) com alguém já cadastrado.
+  (semelhança ≥ 0,6) com alguém já cadastrado.
 - **Portaria:** a cada ~1 segundo procura um rosto; ao encontrar, envia o vetor ao servidor. Mesma pessoa
-  se a distância euclidiana for ≤ **0,5**. O resultado fica na tela por 4–5 segundos.
+  se a semelhança (fórmula da Human, de 0 a 1) for ≥ **0,5**. O resultado fica na tela por 4–5 segundos.
 - A primeira análise prepara a GPU (pode levar ~12 s); isso acontece durante o carregamento da página.
 - **Web Worker (v2.1):** a análise roda em `src/lib/face.worker.ts`, fora da thread da interface, então a
   câmera e as animações não travam durante a leitura. Cada quadro é reduzido para 640 px de largura antes da
@@ -240,6 +253,7 @@ Nunca publique credenciais reais neste repositório: elas ficam apenas nas vari�
 |---|---|
 | TAI 2 | Presença em laboratórios: reconhecimento no navegador, cadastro de alunos, painel e relatórios |
 | Nov/2026 (v2) | Adaptação para a RecFace: site institucional, portaria com Reconhecer/Cadastrar, login de administrador, comparação facial no servidor, registro de todas as tentativas, liberação manual, consentimento LGPD obrigatório, nova identidade visual |
+| Dez/2026 (v2.2) | Reconhecimento com a biblioteca Human no lugar do face-api: vetor de 1024 números e checagem passiva de vivacidade (antispoof + liveness) na portaria e no cadastro; modo `?debug=1` para calibrar |
 | Nov/2026 (v2.1) | Animações sutis, reconhecimento em Web Worker, fontes próprias, modo quiosque/PWA, testes automáticos de interface e acessibilidade; correções: login com preenchimento automático e tabelas roláveis pelo teclado |
 
 ---

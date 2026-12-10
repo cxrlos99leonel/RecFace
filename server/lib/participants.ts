@@ -14,11 +14,16 @@ import { randomUUID } from "node:crypto";
 import { kvGet, kvLpush, kvMget, kvSetNx, kvSmembers } from "./storage";
 import { getBrazilDate } from "./date";
 
-export const DESCRIPTOR_LENGTH = 128;
-/** Distância máxima para considerar dois rostos a mesma pessoa. */
-export const MATCH_THRESHOLD = 0.5;
-/** Distância abaixo da qual um novo cadastro é considerado o mesmo rosto de alguém já cadastrado. */
-export const DUPLICATE_FACE_THRESHOLD = 0.42;
+/**
+ * Vetor facial da Human (modelo faceres): 1024 números.
+ * Cadastros da versão com face-api (128 números) não são compatíveis e são
+ * ignorados na comparação: essas pessoas precisam se cadastrar de novo.
+ */
+export const DESCRIPTOR_LENGTH = 1024;
+/** Semelhança mínima (0 a 1) para considerar dois rostos a mesma pessoa. */
+export const MATCH_MIN_SIMILARITY = 0.5;
+/** Semelhança a partir da qual um novo cadastro é considerado o mesmo rosto de alguém já cadastrado. */
+export const DUPLICATE_MIN_SIMILARITY = 0.6;
 
 export interface StoredParticipant {
   id: string;
@@ -52,13 +57,21 @@ export function isValidDescriptor(d: unknown): d is number[] {
   );
 }
 
-function distance(a: number[], b: number[]): number {
+/**
+ * Semelhança de 0 a 1 entre dois vetores, com a mesma fórmula da Human
+ * (human.match.similarity: euclidiana, multiplicador 25, faixa 0,2 a 0,8).
+ * Acima de 0,5 a própria biblioteca considera que é a mesma pessoa.
+ */
+export function faceSimilarity(a: number[], b: number[]): number {
   let sum = 0;
   for (let i = 0; i < a.length; i++) {
     const diff = a[i] - b[i];
     sum += diff * diff;
   }
-  return Math.sqrt(sum);
+  const dist = Math.round(100 * 25 * sum) / 100;
+  if (dist === 0) return 1;
+  const norm = (1 - Math.sqrt(dist) / 100 - 0.2) / (0.8 - 0.2);
+  return Math.round(100 * Math.max(Math.min(norm, 1), 0)) / 100;
 }
 
 // ---- Cache curto da lista de participantes (cada instância do servidor tem o seu) ----
@@ -87,22 +100,23 @@ export function publicParticipant(p: StoredParticipant) {
 export function findBestMatch(
   descriptor: number[],
   participants: StoredParticipant[]
-): { participant: StoredParticipant; distance: number } | null {
+): { participant: StoredParticipant; similarity: number } | null {
   let best: StoredParticipant | null = null;
-  let bestDist = Infinity;
+  let bestSim = -1;
   for (const p of participants) {
     if (!isValidDescriptor(p.face_descriptor)) continue;
-    const d = distance(descriptor, p.face_descriptor);
-    if (d < bestDist) {
-      bestDist = d;
+    const s = faceSimilarity(descriptor, p.face_descriptor);
+    if (s > bestSim) {
+      bestSim = s;
       best = p;
     }
   }
-  return best ? { participant: best, distance: bestDist } : null;
+  return best ? { participant: best, similarity: bestSim } : null;
 }
 
-export function similarityFromDistance(d: number): number {
-  return Math.max(0, Math.min(100, Math.round((1 - d) * 100)));
+/** Semelhança em porcentagem, para o registro de acessos. */
+export function similarityPercent(s: number): number {
+  return Math.max(0, Math.min(100, Math.round(s * 100)));
 }
 
 async function logAccess(record: AccessRecord): Promise<void> {

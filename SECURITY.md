@@ -2,7 +2,7 @@
 
 RecFace is an academic project. This repository contains **no real credentials and no personal or
 biometric data**: production secrets live only in the hosting provider's environment variables, and
-face photos are never stored (only 128-number face vectors, kept in the production database).
+face photos are never stored (only 1024-number face vectors, kept in the production database).
 
 ## Reporting a vulnerability
 
@@ -15,7 +15,8 @@ including steps to reproduce. You can expect a reply within a few days.
 
 These are documented design limits, not vulnerabilities:
 
-- **No liveness detection:** a printed photo of an enrolled face may be accepted.
+- **Basic liveness only:** passive antispoof/liveness models block a printed photo in simulated tests, but a photo
+  shown on a phone screen may still be accepted.
 - **Open entrance terminal:** face recognition and enrollment do not require login, by design, so the
   terminal must be supervised by event staff.
 - **Single admin account:** credentials come from environment variables; there is no user management.

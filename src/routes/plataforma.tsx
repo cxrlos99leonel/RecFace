@@ -21,18 +21,22 @@ export const Route = createFileRoute("/plataforma")({
 });
 
 const SCAN_EVERY_MS = 900;
+/** Leituras seguidas reprovadas no antispoof/liveness antes de avisar (evita alarme por um quadro ruim). */
+const SPOOF_STREAK = 2;
 const TOTAL_PHOTOS = 5;
 
 type Result =
   | { kind: "autorizado"; title: string; text: string }
   | { kind: "duplicado"; title: string; text: string }
   | { kind: "negado"; title: string; text: string }
+  | { kind: "suspeito"; title: string; text: string }
   | { kind: "erro"; title: string; text: string };
 
 const RESULT_HOLD_MS: Record<Result["kind"], number> = {
   autorizado: 4000,
   duplicado: 5000,
   negado: 5000,
+  suspeito: 4000,
   erro: 4000,
 };
 
@@ -122,6 +126,11 @@ function PlatformPage() {
   const [checking, setChecking] = useState(false);
   const [recent, setRecent] = useState<{ name: string; time: string; key: number }[]>([]);
   const busyRef = useRef(false);
+  const spoofRef = useRef(0);
+  // ?debug=1 mostra as notas de antispoof/liveness na tela, para calibrar o limiar.
+  const [debug, setDebug] = useState(false);
+  const [lastReading, setLastReading] = useState<{ real: number; live: number } | null>(null);
+  useEffect(() => setDebug(new URLSearchParams(window.location.search).has("debug")), []);
   const resultRef = useRef<Result | null>(null);
   resultRef.current = result;
 
@@ -141,13 +150,26 @@ function PlatformPage() {
       if (!busyRef.current && !resultRef.current && video && video.readyState >= 2) {
         busyRef.current = true;
         try {
-          const { detectDescriptor } = await import("@/lib/face-recognition");
-          const desc = await detectDescriptor(video);
+          const { detectFace, isLiveFace } = await import("@/lib/face-recognition");
+          const reading = await detectFace(video);
           if (stopped) return;
-          setFaceSeen(!!desc);
-          if (desc) {
+          setFaceSeen(!!reading);
+          setLastReading(reading ? { real: reading.real, live: reading.live } : null);
+          if (reading && !isLiveFace(reading)) {
+            // Foto impressa, tela de celular ou rosto artificial: não chega a consultar o servidor.
+            spoofRef.current += 1;
+            if (spoofRef.current >= SPOOF_STREAK) {
+              spoofRef.current = 0;
+              showResult({
+                kind: "suspeito",
+                title: "Rosto não verificado",
+                text: "Não foi possível confirmar que é uma pessoa real. Olhe direto para a câmera, sem foto ou tela, em um lugar bem iluminado.",
+              });
+            }
+          } else if (reading) {
+            spoofRef.current = 0;
             setChecking(true);
-            const res: RecognizeResponse = await api.recognize(Array.from(desc));
+            const res: RecognizeResponse = await api.recognize(reading.descriptor);
             if (stopped) return;
             if (res.result === "autorizado") {
               showResult({ kind: "autorizado", title: "Acesso liberado", text: `Bem-vindo(a), ${res.name}! Entrada registrada às ${res.time}.` });
@@ -212,10 +234,15 @@ function PlatformPage() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       ctx.drawImage(video, 0, 0);
-      const { detectDescriptor } = await import("@/lib/face-recognition");
-      const desc = await detectDescriptor(canvas);
-      if (!desc) {
+      const { detectFace, isLiveFace } = await import("@/lib/face-recognition");
+      const reading = await detectFace(canvas);
+      if (!reading) {
         toast.error("Nenhum rosto encontrado nesta foto. Olhe para a câmera, com boa luz, e tente de novo.");
+        return;
+      }
+      setLastReading({ real: reading.real, live: reading.live });
+      if (!isLiveFace(reading)) {
+        toast.error("Esta foto não parece de uma pessoa real na frente da câmera. Não use foto ou tela, e tente de novo com boa luz.");
         return;
       }
       // Miniatura pequena só para conferência na tela; não é enviada nem guardada.
@@ -227,7 +254,7 @@ function PlatformPage() {
       thumb.getContext("2d")?.drawImage(canvas, (canvas.width - side) / 2, (canvas.height - side) / 2, side, side, 0, 0, size, size);
       const preview = thumb.toDataURL("image/jpeg", 0.7);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      setPhotos((p) => (p.length >= TOTAL_PHOTOS ? p : [...p, { preview, descriptor: Array.from(desc) }]));
+      setPhotos((p) => (p.length >= TOTAL_PHOTOS ? p : [...p, { preview, descriptor: reading.descriptor }]));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao processar a foto. Tente novamente.");
     } finally {
@@ -251,7 +278,8 @@ function PlatformPage() {
     if (!consent) return toast.error("É preciso aceitar o termo de uso da imagem.");
     setSubmitting(true);
     try {
-      const avg = Array.from({ length: 128 }, (_, i) => photos.reduce((s, p) => s + p.descriptor[i], 0) / photos.length);
+      const len = photos[0].descriptor.length;
+      const avg = Array.from({ length: len }, (_, i) => photos.reduce((s, p) => s + p.descriptor[i], 0) / photos.length);
       const res = await api.enroll({ name: name.trim(), document: doc.trim(), email: email.trim(), consent, face_descriptor: avg });
       setEnrolled(res.message);
       resetEnroll();
@@ -272,7 +300,7 @@ function PlatformPage() {
         ? "#2F5BFF"
         : result?.kind === "autorizado"
           ? "#C6F432"
-          : result?.kind === "negado"
+          : result?.kind === "negado" || result?.kind === "suspeito"
             ? "#D62839"
             : result?.kind === "duplicado"
               ? "#FFB020"
@@ -430,6 +458,11 @@ function PlatformPage() {
           >
             {hint}
           </span>
+          {debug && cam === "on" && (
+            <span className="absolute left-5 top-5 rounded-full bg-tinta/85 px-3.5 py-2 font-mono text-[12px]" data-testid="liveness-debug">
+              {lastReading ? `real ${lastReading.real.toFixed(2)} · live ${lastReading.live.toFixed(2)}` : "sem rosto"}
+            </span>
+          )}
         </div>
 
         {/* Painel lateral */}
@@ -602,6 +635,7 @@ function ResultCard({ result, onEnroll }: { result: Result | null; onEnroll: () 
     autorizado: "bg-lima text-tinta",
     duplicado: "bg-ambar text-tinta",
     negado: "bg-negado text-white",
+    suspeito: "bg-negado text-white",
     erro: "bg-grafite-2 text-nevoa",
   };
   const iconBg: Record<string, string> = {
@@ -609,6 +643,7 @@ function ResultCard({ result, onEnroll }: { result: Result | null; onEnroll: () 
     autorizado: "bg-tinta text-lima",
     duplicado: "bg-tinta text-ambar",
     negado: "bg-black/25 text-white",
+    suspeito: "bg-black/25 text-white",
     erro: "bg-grafite text-lima",
   };
   return (
@@ -618,6 +653,7 @@ function ResultCard({ result, onEnroll }: { result: Result | null; onEnroll: () 
           {kind === "autorizado" && <path d="M20 6 9 17l-5-5" pathLength={1} />}
           {kind === "negado" && <path d="M18 6 6 18M6 6l12 12" pathLength={1} />}
           {kind === "duplicado" && <><path d="M12 9v4" /><path d="M12 17h.01" /><circle cx="12" cy="12" r="10" /></>}
+          {kind === "suspeito" && <><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6z" /><path d="M12 8v5" /><path d="M12 16h.01" /></>}
           {(kind === "aguardando" || kind === "erro") && <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>}
         </svg>
       </span>

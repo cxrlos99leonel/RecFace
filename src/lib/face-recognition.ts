@@ -1,13 +1,29 @@
 /**
- * Reconhecimento facial no navegador (@vladmandic/face-api).
+ * Reconhecimento facial no navegador (Human, @vladmandic/human).
  *
- *   1. loadModels()       carrega os modelos uma vez
- *   2. detectDescriptor() lê o maior rosto do quadro e devolve 128 números
+ *   1. loadModels()  carrega os modelos uma vez
+ *   2. detectFace()  lê o maior rosto do quadro e devolve o vetor facial
+ *                    (1024 números) e as notas de antispoof e liveness
+ *   3. isLiveFace()  diz se as notas passam do limiar (barra foto impressa,
+ *                    tela de celular e rostos artificiais)
  *
  * A comparação com os participantes acontece no servidor. O processamento
  * roda num Web Worker; se o navegador não suportar, cai para a thread da página.
  */
-const MODELS_URL = "/models";
+import type { FaceReading } from "./face-engine";
+export type { FaceReading } from "./face-engine";
+
+/**
+ * Notas mínimas (0 a 1) para aceitar o rosto como real e ao vivo.
+ * 0,6 é o valor usado na demonstração FaceID da própria Human.
+ */
+export const LIVENESS_MIN = { real: 0.6, live: 0.6 };
+
+export function isLiveFace(r: FaceReading): boolean {
+  return r.real >= LIVENESS_MIN.real && r.live >= LIVENESS_MIN.live;
+}
+
+const MODELS_URL = "/models/human/";
 const INIT_TIMEOUT_MS = 90_000;
 const DETECTION_TIMEOUT_MS = 20_000;
 /** Largura usada na análise: o detector trabalha em 512 px, então 640 basta e economiza processamento. */
@@ -87,7 +103,7 @@ export function loadModels(): Promise<void> {
       }
     }
     const { loadModelsMain } = await import("./face-main");
-    const backend = await loadModelsMain();
+    const backend = await loadModelsMain(new URL(MODELS_URL, location.origin).href);
     engine = "main";
     console.info(`[face] modelos prontos na página (backend: ${backend}, ${Math.round(performance.now() - t0)} ms)`);
   })().catch((e) => {
@@ -102,10 +118,10 @@ function sourceSize(source: HTMLVideoElement | HTMLCanvasElement): [number, numb
 }
 
 /**
- * Detecta o maior rosto da imagem e retorna o vetor de 128 posições,
- * ou null se não houver rosto. Lança erro se demorar demais.
+ * Detecta o maior rosto da imagem e retorna vetor facial e notas de
+ * vivacidade, ou null se não houver rosto. Lança erro se demorar demais.
  */
-export async function detectDescriptor(source: HTMLVideoElement | HTMLCanvasElement): Promise<Float32Array | null> {
+export async function detectFace(source: HTMLVideoElement | HTMLCanvasElement): Promise<FaceReading | null> {
   if (!engine) return null;
   const timeoutMsg = "A análise do rosto demorou demais. Recarregue a página e tente novamente.";
 
@@ -118,8 +134,8 @@ export async function detectDescriptor(source: HTMLVideoElement | HTMLCanvasElem
       resizeHeight: Math.round(h * scale),
       resizeQuality: "medium",
     });
-    const res = await call<{ descriptor: Float32Array | null }>({ type: "detect", bitmap }, [bitmap], DETECTION_TIMEOUT_MS, timeoutMsg);
-    return res.descriptor;
+    const res = await call<{ reading: FaceReading | null }>({ type: "detect", bitmap }, [bitmap], DETECTION_TIMEOUT_MS, timeoutMsg);
+    return res.reading;
   }
 
   const { detectMain } = await import("./face-main");

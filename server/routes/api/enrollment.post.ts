@@ -2,7 +2,7 @@ import { defineEventHandler, readBody, createError } from "h3";
 import { randomUUID } from "node:crypto";
 import { kvSet, kvSadd } from "../../lib/storage";
 import {
-  DUPLICATE_FACE_THRESHOLD,
+  DUPLICATE_MIN_SIMILARITY,
   findBestMatch,
   invalidateParticipants,
   isValidDescriptor,
@@ -12,7 +12,7 @@ import { RATE_LIMITS, enforceRateLimit } from "../../lib/rate-limit";
 
 /**
  * Cadastro feito na própria portaria. Exige o aceite do termo (LGPD).
- * A foto não chega ao servidor: só o vetor de 128 números.
+ * A foto não chega ao servidor: só o vetor de 1024 números.
  */
 export default defineEventHandler(async (event) => {
   await enforceRateLimit(event, RATE_LIMITS.enrollment);
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     });
   }
   const sameFace = findBestMatch(face_descriptor, participants);
-  if (sameFace && sameFace.distance <= DUPLICATE_FACE_THRESHOLD) {
+  if (sameFace && sameFace.similarity >= DUPLICATE_MIN_SIMILARITY) {
     throw createError({
       statusCode: 409,
       message: "Este rosto já possui cadastro. Use a opção Reconhecer rosto para entrar.",
